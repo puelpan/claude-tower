@@ -284,7 +284,7 @@ Added after v1, and the default (`layout = "cards"` in the config; `v` switches 
 ┗━━━━━━━━━━━━━━━━━━━━━━━━┛
 ```
 
-- One card per instance: state and age, title, branch (and teammate count). The border color follows the state; the selected card has a thick border.
+- One card per instance: state and age, title, branch (and teammate count). The border color follows the state. The selected card has a thick border and is drawn reversed edge to edge, border included, like the selected row in the list.
 - Grouped (`g`: project → repo → none), each group gets its own row under a heading across the width, with counts when it has several cards. Cards in a shared session are labeled by window. Ungrouped, the cards flow in one grid labeled by session.
 - Cards are at least 26 columns wide. Arrows or `hjkl` move: left and right in order, up and down to the nearest card in the next row. The grid scrolls by rows and shows "↓ N more".
 - The details panel starts hidden here; `p` shows it.

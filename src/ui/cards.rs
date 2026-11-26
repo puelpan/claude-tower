@@ -219,14 +219,13 @@ fn draw_card(
 ) {
     let gone = is_gone(inst);
     let mut border = border_style(inst);
-    let mut label_style = if inst.pane.is_none() || gone {
+    let label_style = if inst.pane.is_none() || gone {
         dim()
     } else {
         bold()
     };
     if selected {
         border = border.add_modifier(Modifier::BOLD);
-        label_style = label_style.add_modifier(Modifier::REVERSED);
     }
     let label = truncate(label, (rect.width as usize).saturating_sub(4));
     let mut block = Block::bordered()
@@ -276,11 +275,14 @@ fn draw_card(
         Line::styled(truncate(&inst.title(), width), bold()),
         Line::styled(truncate(&meta.join(" · "), width), dim()),
     ];
-    let mut card = Paragraph::new(lines).block(block);
-    if gone {
-        card = card.style(dim());
+    // The selected card is reversed edge to edge, border included, like the
+    // selected row in the list. Its border shows as a band of the state
+    // color, and the colored badge as a chip.
+    let mut style = if gone { dim() } else { Style::new() };
+    if selected {
+        style = style.add_modifier(Modifier::REVERSED);
     }
-    frame.render_widget(card, rect);
+    frame.render_widget(Paragraph::new(lines).block(block).style(style), rect);
 }
 
 /// Border color by state, so the grid reads at a glance. Idle and gone
@@ -444,6 +446,31 @@ mod tests {
         assert!(rows.iter().any(|r| r.contains("2 teammates")));
         assert!(!rows.iter().any(|r| r.contains(fixture::GONE)));
         assert!(rows[25].contains("v list"));
+    }
+
+    #[test]
+    fn selected_card_is_filled() {
+        let app = app(GroupBy::Tmux);
+        let buf = render(&app, 80, 26);
+        // The first card, under its group heading: 3 cards a row, and the
+        // first gets the leftover columns.
+        let card = Rect::new(0, 2, 27, CARD_H);
+        let reversed = |x, y| buf[(x, y)].modifier.contains(Modifier::REVERSED);
+        for y in card.top()..card.bottom() {
+            for x in card.left()..card.right() {
+                assert!(reversed(x, y), "({x}, {y}) not reversed");
+            }
+        }
+        // The border keeps its state color, now as a band.
+        assert_eq!(buf[(0, 2)].fg, Color::Yellow);
+        // Nothing around it is.
+        for y in card.top()..card.bottom() {
+            assert!(!reversed(card.right(), y), "right of the card, row {y}");
+        }
+        for x in 0..80 {
+            assert!(!reversed(x, card.top() - 1), "heading, column {x}");
+            assert!(!reversed(x, card.bottom()), "below the card, column {x}");
+        }
     }
 
     #[test]
