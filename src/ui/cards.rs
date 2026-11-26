@@ -218,15 +218,29 @@ fn draw_card(
     now: i64,
 ) {
     let gone = is_gone(inst);
-    let mut border = border_style(inst);
-    let label_style = if inst.pane.is_none() || gone {
+    // The selected card is filled with its border's color, edge to edge,
+    // with its text in the terminal's background color: the state color
+    // reversed, so it reads in light and dark themes. Text there drops its
+    // own color and dimming, which would patch the fill.
+    let border = border_style(inst);
+    let fill = border.fg.unwrap_or(Color::DarkGray);
+    let ink = |style: Style| {
+        if selected {
+            Style { fg: None, ..style }.remove_modifier(Modifier::DIM)
+        } else {
+            style
+        }
+    };
+    let border = if selected {
+        Style::new().fg(fill)
+    } else {
+        border
+    };
+    let label_style = ink(if inst.pane.is_none() || gone {
         dim()
     } else {
         bold()
-    };
-    if selected {
-        border = border.add_modifier(Modifier::BOLD);
-    }
+    });
     let label = truncate(label, (rect.width as usize).saturating_sub(4));
     let mut block = Block::bordered()
         .border_type(if selected {
@@ -254,13 +268,13 @@ fn draw_card(
     let new = inst.is_new && !gone;
     let left_w = text_width(&badge) + if new { 4 } else { 0 };
     let room = width.saturating_sub(text_width(&age) + 1);
-    let mut first = vec![Span::styled(truncate(&badge, room), state_style(inst))];
+    let mut first = vec![Span::styled(truncate(&badge, room), ink(state_style(inst)))];
     if new && left_w <= room {
-        first.push(Span::styled(" new", bold().fg(Color::Green)));
+        first.push(Span::styled(" new", ink(bold().fg(Color::Green))));
     }
     let gap = width.saturating_sub(left_w.min(room) + text_width(&age));
     first.push(Span::raw(" ".repeat(gap)));
-    first.push(Span::styled(age, dim()));
+    first.push(Span::styled(age, ink(dim())));
 
     let mut meta = Vec::new();
     meta.extend(inst.branch.clone());
@@ -272,16 +286,16 @@ fn draw_card(
 
     let lines = vec![
         Line::from(first),
-        Line::styled(truncate(&inst.title(), width), bold()),
-        Line::styled(truncate(&meta.join(" · "), width), dim()),
+        Line::styled(truncate(&inst.title(), width), ink(bold())),
+        Line::styled(truncate(&meta.join(" · "), width), ink(dim())),
     ];
-    // The selected card is reversed edge to edge, border included, like the
-    // selected row in the list. Its border shows as a band of the state
-    // color, and the colored badge as a chip.
-    let mut style = if gone { dim() } else { Style::new() };
-    if selected {
-        style = style.add_modifier(Modifier::REVERSED);
-    }
+    let style = if selected {
+        Style::new().fg(fill).add_modifier(Modifier::REVERSED)
+    } else if gone {
+        dim()
+    } else {
+        Style::new()
+    };
     frame.render_widget(Paragraph::new(lines).block(block).style(style), rect);
 }
 
@@ -456,14 +470,17 @@ mod tests {
         // first gets the leftover columns.
         let card = Rect::new(0, 2, 27, CARD_H);
         let reversed = |x, y| buf[(x, y)].modifier.contains(Modifier::REVERSED);
+        // Every cell, border and text alike, is the border's color (a
+        // question's yellow) reversed, and none is dimmed.
         for y in card.top()..card.bottom() {
             for x in card.left()..card.right() {
+                let cell = &buf[(x, y)];
                 assert!(reversed(x, y), "({x}, {y}) not reversed");
+                assert_eq!(cell.fg, Color::Yellow, "({x}, {y}) {:?}", cell.symbol());
+                assert!(!cell.modifier.contains(Modifier::DIM), "({x}, {y}) dim");
             }
         }
-        // The border keeps its state color, now as a band.
-        assert_eq!(buf[(0, 2)].fg, Color::Yellow);
-        // Nothing around it is.
+        // Nothing around it is reversed.
         for y in card.top()..card.bottom() {
             assert!(!reversed(card.right(), y), "right of the card, row {y}");
         }
