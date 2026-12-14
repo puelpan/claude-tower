@@ -1,6 +1,6 @@
 # claude-tower — Specification
 
-Status: v1 implemented (milestones 1–3), plus a card view (§6.1) · 2026-11-11 · data formats checked against Claude Code 2.1.332
+Status: v1 implemented (milestones 1–3), plus a card view (§6.1) · 2026-11-11 · data formats checked against Claude Code 2.1.346
 
 A control tower for Claude Code instances: it sees every one that's running, shows which are waiting for clearance, and takes you to any of them.
 
@@ -40,7 +40,7 @@ Today the only way to find out is to visit each pane and read back through its c
 
 ## 3. Data sources
 
-§3.2–3.5 are Claude Code's internal files, not a documented API. The formats below were read on 2026-11-11 from version 2.1.322, from live files and from Claude Code's own code, and rechecked against 2.1.323 (2026-11-13), 2.1.325 (2026-11-16) and 2.1.332 (2026-11-26) with no changes (§14). §10 covers surviving changes, §14 lists what's still unverified.
+§3.2–3.5 are Claude Code's internal files, not a documented API. The formats below were read on 2026-11-11 from version 2.1.322, from live files and from Claude Code's own code, and rechecked against 2.1.323 (2026-11-13), 2.1.325 (2026-11-16) and 2.1.332 (2026-11-26) with no changes, and against 2.1.346 (2026-12-14), which has a new `nameSource` value (§3.2, §14). §10 covers surviving changes, §14 lists what's still unverified.
 
 ### 3.1 Claude's folder
 
@@ -79,7 +79,7 @@ Fields used:
 | `cwd` | Claude's working folder | project, transcript folder |
 | `kind` | `interactive` (in a terminal) or `background` (`claude --bg`) | v1 shows `interactive` only |
 | `tmux` | `<session name>:<window id>.<pane id>`, set when Claude started inside tmux | finding the pane (§3.6) |
-| `name`, `nameSource` | short name such as `shop-api-38`; `derived` or `user` | fallback label |
+| `name`, `nameSource` | short name such as `shop-api-38`; `derived`, `auto` or `user` (below) | fallback label |
 | `status` | see below | state (§4) |
 | `waitingFor` | why it's waiting; only set when `status` is `waiting` | state detail |
 | `statusUpdatedAt` | ms since epoch of the last status change | "for 3m" |
@@ -99,6 +99,8 @@ Fields used:
 - `permission prompt`: a tool needs my approval.
 - `input needed`: Claude asked me a question (AskUserQuestion or another dialog tool), or an MCP server wants input.
 - `goal proposal`, `sandbox request` (network access), `worker request`, `dialog open`: rarer; shown as-is.
+
+`nameSource` values: `derived` for a name made from the folder (`shop-api-38`), `user` for one I set. In 2.1.346, about a second after Claude writes the first `ai-title` (§3.3), `name` becomes that title and `nameSource` becomes `auto`; `nameSince` is when it changed. Not in the 2.1.322 files; earlier rechecks compared only keys and types, so the version that added it isn't known.
 
 Ignore all other fields. Never open the `<pid>.<hash>.key` files next to the JSON files: they aren't needed and look like secrets for Claude's messaging sockets.
 
@@ -128,7 +130,7 @@ Each 2.1.322 `assistant` record holds one content block (`tool_use`, `thinking` 
 
 Branch: the repo's live `HEAD` first (§5, `git.rs`), then `gitBranch`. Claude caches `gitBranch` per session, so it can be stale; one session started before its repo's first commit had `"HEAD"` on every line, which is ignored.
 
-Title, in order of preference: `customTitle`, `aiTitle`, the pane title without its leading status glyph (§3.6; Claude's default `Claude Code` doesn't count), a registry `name` I set (`nameSource: "user"`), the first line of `lastPrompt`, the derived registry `name`, the folder name. A derived name like `shop-api-38` says less than the last prompt, so it comes after it. Two of 18 real transcripts had no `ai-title`, and a session right after `/clear` has none.
+Title, in order of preference: `customTitle`, `aiTitle`, the pane title without its leading status glyph (§3.6; Claude's default `Claude Code` doesn't count), a registry `name` I set (`nameSource: "user"`), the first line of `lastPrompt`, any other registry `name` (`derived` or `auto`), the folder name. A derived name like `shop-api-38` says less than the last prompt, so it comes after it. An `auto` name is a copy of `aiTitle`, so it shows only when neither the transcript nor the pane title gives one, and it keeps the derived name's place. Two of 18 real transcripts had no `ai-title`, and a session right after `/clear` has none.
 
 Reading:
 - The first time a transcript is seen, read it all once on the collector thread (§9). Rows appear right away from the registry; titles fill in when the scan finishes. An 8 MB file takes about 6 ms.
@@ -174,7 +176,7 @@ tmux list-panes -a -F '#{pane_id}\t#{pane_pid}\t#{session_id}\t#{session_name}\t
 - Find an instance's pane by the pane id at the end of its registry `tmux` field (`%3`). Take session and window names from this list, not from the registry: the registry keeps the session name from when Claude started, which goes stale if the session is renamed.
 - If the `tmux` field is missing or its pane is gone, walk up Claude's parent processes (field 4 of `/proc/<pid>/stat`) until one is a `pane_pid`.
 - If no pane is found, the row shows location `—` and Enter shows a message.
-- Claude sets `pane_title` to `<glyph> <aiTitle>` (for example `✳ Issue 882`); it's a fallback title. Before there's an `aiTitle` it's `✳ Claude Code`, which is ignored.
+- Claude sets `pane_title` to `<glyph> <aiTitle>` (for example `✳ Issue 882`); it's a fallback title. Before there's an `aiTitle` it's `✳ Claude Code`, which is ignored. Since 2.1.333 the glyph comes from a built-in plugin that can be turned off (changelog, not seen live); a title without one is used as is.
 - Preview: `tmux capture-pane -p -e -J -t %3 -S -<lines>`, for the selected row only, at most once per refresh.
 
 Run tmux with an argument vector, never through a shell, and with a timeout.
@@ -354,8 +356,8 @@ Claude Code updates often and §3 is internal. So:
 - Every field is optional (`#[serde(default)]`); unknown fields and record types are ignored. A missing field empties one column, it doesn't drop the row.
 - A file that fails to parse affects only its row, which shows a `?` badge and the error in the details panel.
 - Unknown `status` and `waitingFor` values are shown raw, never mapped to a guess.
-- The code holds a `VERIFIED_VERSION` (now 2.1.332). If an instance reports a newer `version`, the header shows "⚠ Claude <version> not verified", and `doctor` says what to recheck.
-- Tests use fixtures copied from real files, one folder per verified version (`tests/fixtures/2.1.322/`; a version with no format changes reuses the previous folder), with conversation text replaced.
+- The code holds a `VERIFIED_VERSION` (now 2.1.346). If an instance reports a newer `version`, the header shows "⚠ Claude <version> not verified", and `doctor` says what to recheck.
+- Tests use fixtures copied from real files, one folder per verified version (`tests/fixtures/2.1.322/`; a version with no format changes reuses the previous folder, and a later one holds only the files that changed, as `2.1.346/registry/` does), with conversation text replaced.
 
 ## 11. Config and doctor
 
@@ -417,6 +419,12 @@ Rechecked 2026-11-26 against Claude Code 2.1.328–2.1.332, with no changes foun
 - 158 transcripts from 2.1.328–2.1.332 have the same fields in the records of §3.3 as 107 transcripts from 2.1.322–2.1.325, and each `assistant` record still holds one content block. Most records gain a `dataFlowOn` boolean; it's ignored. New record types (`data-flow-records`, `data-flow-incomplete`, `derived-from`, `frame-link`, `artifact-autoreact-ledger`, `artifact-comment-monitor`) are ignored. None of them contains `gitBranch`; only `frame-link` has a `timestamp`, a top-level one that is a real activity time.
 - Each of the five binaries has the same `waitingFor` values and category map, the same `running`/`requires_action`/`idle` status mapping, and the same `shell` rule.
 
+Rechecked 2026-12-14 against Claude Code 2.1.333–2.1.346, with one change:
+- Registry files (2 live, from 2.1.346) have the same keys and value types as the 2.1.322 fixtures; `procStart` still equals field 22 of `/proc/<pid>/stat`. **Changed:** both have `nameSource: "auto"`, with `name` equal to the transcript's `aiTitle` and the pane title, and `nameSince` within a second of the first `ai-title` record (§3.2). The title order already puts any name other than `user` after the last prompt, so only the docs, a test and a fixture (`tests/fixtures/2.1.346/registry/`) changed.
+- Team configs (2, matched to their lead by `leadProcess`) have the same shape.
+- 148 transcripts from 2.1.333–2.1.346 have the same fields in the records of §3.3 as 391 transcripts from 2.1.325–2.1.332, and each `assistant` record still holds one content block. The new record type `api-request-route` is ignored; it has no `gitBranch` and no `timestamp`. In every one of the 539 transcripts, the newest `timestamp` found by byte search is within 2 ms of the newest top-level one. A nested `timestamp` comes last in `file-history-snapshot` records and in a few `user` records, as it already did before 2.1.333.
+- The binaries kept (2.1.341, 2.1.345, 2.1.346) hold compiled bytecode instead of the JS source, so the status mapping, the category map and the `shell` rule can't be read from them any more. Each one bundles the plugin API's type declarations, whose `SessionState.waitingFor` lists the same six values as §3.2, and its string table holds all six. The plugin API's own `status` has only `busy`, `waiting` and `idle` ("a background shell alone is `idle`"); the registry's `shell` wasn't seen live this time.
+
 Checked during milestone 1 (same day):
 - `waiting` with `waitingFor: "input needed"`, live, from an instance that asked a question; it showed as `? question` at the top.
 - `/clear` gives the registry a new `sessionId` and starts a new transcript; the team keeps the old id (§3.4). The registry is re-read every round, so the lookup follows it. `<claude>/tasks/<new session>/.session-list` names the old team.
@@ -438,6 +446,8 @@ Still to check:
 3. A teammate with `backendType: "tmux"`: the format of its `tmuxPaneId`, and whether it gets its own registry file. If it does, nest it under the lead rather than listing it twice.
 4. `/rename`: `customTitle` appears in the transcript, and the registry shows `nameSource: "user"`.
 5. Task list file format in `<claude>/tasks/`, once a session has tasks.
+6. The `shell` status on 2.1.341 or later, now that the binary's rule can't be read: a background shell after a finished turn should show `$ shell`.
+7. What `/clear` and `/rename` do to an `auto` name: whether it goes back to `derived`, stays with the old title, or becomes `user`.
 
 ## 15. Milestones
 

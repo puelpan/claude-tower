@@ -257,6 +257,36 @@ mod tests {
         );
     }
 
+    /// 2.1.346: once Claude titles the session, `name` is that title and
+    /// `nameSource` is `auto`.
+    #[test]
+    fn real_shape_auto_name() {
+        let path = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/tests/fixtures/2.1.346/registry/1240001.json"
+        );
+        let e = parse_entry(&fs::read(path).unwrap()).unwrap();
+        assert_eq!(
+            e,
+            Entry {
+                pid: Some(1240001),
+                proc_start: Some("15000100".into()),
+                session_id: Some("c4d5e6f7-0000-4000-8000-000000000005".into()),
+                cwd: Some("/home/me/projects/shop-api".into()),
+                kind: Some("interactive".into()),
+                tmux: Some("shop-api:@3.%5".into()),
+                name: Some("Issue 882".into()),
+                name_source: Some("auto".into()),
+                status: Some("busy".into()),
+                waiting_for: None,
+                status_updated_at: Some(1797200009295),
+                started_at: Some(1797200000000),
+                updated_at: Some(1797200010051),
+                version: Some("2.1.346".into()),
+            }
+        );
+    }
+
     #[test]
     fn every_status() {
         for s in ["busy", "waiting", "idle", "shell", "compacting"] {

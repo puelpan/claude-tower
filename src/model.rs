@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 
 /// The newest Claude Code version whose files were checked against §3.
-pub const VERIFIED_VERSION: &str = "2.1.332";
+pub const VERIFIED_VERSION: &str = "2.1.346";
 
 /// Group mode (§5), cycled with `g`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -169,9 +169,11 @@ pub struct Instance {
     /// `interactive` or `background`.
     pub kind: String,
     pub version: String,
-    /// Registry `name`, e.g. `shop-api-38`.
+    /// Registry `name`, e.g. `shop-api-38`, or Claude's title when
+    /// `name_source` is `auto`.
     pub name: String,
-    /// Registry `nameSource`: `derived` or `user`.
+    /// Registry `nameSource`: `derived`, `auto` (a copy of `aiTitle`) or
+    /// `user`.
     pub name_source: String,
     pub state: State,
     /// Registry `statusUpdatedAt`, ms since epoch.
@@ -224,8 +226,9 @@ impl Instance {
 
     /// Title, in order of preference (§3.3): `customTitle`, `aiTitle`, pane
     /// title without its glyph (ignoring Claude's default "Claude Code"), a
-    /// registry name the user set, the first line of `lastPrompt`, the
-    /// derived registry name, the folder name, the start of the session id.
+    /// registry name the user set, the first line of `lastPrompt`, any
+    /// other registry name (derived or auto), the folder name, the start of
+    /// the session id.
     pub fn title(&self) -> String {
         let user_name = (self.name_source == "user").then(|| self.name.clone());
         let candidates = [
@@ -748,6 +751,9 @@ mod tests {
         i.pane.as_mut().unwrap().title = "✳ Claude Code".into();
         assert_eq!(i.title(), "my-name");
         i.name_source = "derived".into();
+        assert_eq!(i.title(), "fix the login");
+        // An auto name copies `aiTitle`: it keeps the derived name's place.
+        i.name_source = "auto".into();
         assert_eq!(i.title(), "fix the login");
         i.last_prompt = Some(" \n ".into());
         assert_eq!(i.title(), "my-name");
